@@ -335,6 +335,7 @@ async function disconnect() {
     $('#vehicle-table').replaceChildren(h('div', { class: 'muted' }, 'Connect to read your car\'s VIN and details.'));
     $('#live-table tbody').replaceChildren();
     $('#live-count').textContent = '';
+    $('#adapter-log').textContent = 'Nothing yet.';
     toast('Demo mode is off.');
   }
   setConnectedUi();
@@ -430,7 +431,24 @@ async function scanCodes(quiet = false) {
   }
 }
 
+/** Freeze frame card: shown only when the current scan has one. */
+function renderFreeze() {
+  const fc = $('#freeze-card');
+  if (state.freeze && Object.keys(state.freeze.values).length) {
+    fc.hidden = false;
+    $('#freeze-code').textContent = state.freeze.dtc || 'the first code';
+    $('#freeze-table').replaceChildren(...Object.entries(state.freeze.values).flatMap(([pid, val]) => {
+      const def = PID_BY_NUMBER.get(Number(pid));
+      return [h('div', {}, def.name), h('div', {}, formatValue(def.kind, val, settings.units))];
+    }));
+  } else {
+    fc.hidden = true;
+    $('#freeze-table').replaceChildren();
+  }
+}
+
 function renderCodes() {
+  renderFreeze();
   const c = state.codes;
   const list = $('#codes-list');
   const all = c ? [...new Set([...c.stored, ...c.pending, ...c.permanent])] : [];
@@ -443,6 +461,7 @@ function renderCodes() {
     mil.textContent = 'Check engine light: unknown'; mil.className = 'big-status';
     $('#codes-when').textContent = state.connected ? 'Tap "Scan for codes" to read your car.' : 'Connect to read your car\'s codes.';
     list.replaceChildren();
+    $('#code-detail').replaceChildren(h('div', { class: 'muted' }, 'Tap a code to see what it means.'));
     return;
   }
   mil.textContent = c.milOn == null ? `${all.length} code${all.length === 1 ? '' : 's'} found` : `Check engine light: ${c.milOn ? 'ON' : 'OFF'}`;
@@ -458,17 +477,6 @@ function renderCodes() {
       codes.length ? groupBySystem(codes, g.key) : h('div', { class: 'empty' }, `No ${g.title.toLowerCase()}.`)));
   }
   list.replaceChildren(...parts);
-
-  // Freeze frame card.
-  const fc = $('#freeze-card');
-  if (state.freeze && Object.keys(state.freeze.values).length) {
-    fc.hidden = false;
-    $('#freeze-code').textContent = state.freeze.dtc || 'the first code';
-    $('#freeze-table').replaceChildren(...Object.entries(state.freeze.values).flatMap(([pid, val]) => {
-      const def = PID_BY_NUMBER.get(Number(pid));
-      return [h('div', {}, def.name), h('div', {}, formatValue(def.kind, val, settings.units))];
-    }));
-  } else fc.hidden = true;
 
   if (state.selectedCode && all.includes(state.selectedCode)) showCodeDetail(state.selectedCode, false);
   else $('#code-detail').replaceChildren(h('div', { class: 'muted' }, all.length ? 'Tap a code to see what it means.' : 'No codes. Nice.'));
@@ -537,6 +545,8 @@ async function confirmClear() {
     await paused(() => state.car.clearCodes());
     toast('Codes cleared.');
     state.selectedCode = null;
+    state.freeze = null;   // the car erases its freeze frame when codes are cleared
+    renderCodes();
     await scanCodes();
   } catch (e) {
     showModal(h('div', {}, h('h3', {}, 'Codes were not cleared'), h('p', {}, e.message)), [['OK']]);
@@ -654,9 +664,9 @@ async function readVehicle() {
 
 function renderExtras() {
   const list = $('#extras-list');
-  const profiles = PROFILES.filter((p) => !p.demoOnly || state.demo || !state.connected);
+  const profiles = PROFILES.filter((p) => !p.demoOnly || (state.connected && state.demo));
   if (!profiles.length) {
-    list.replaceChildren(h('div', { class: 'empty' }, 'No brand-specific values added for your car yet. See js/extras.js for how to add them.'));
+    list.replaceChildren(h('div', { class: 'empty' }, 'No brand-specific values added for your car yet. See js/extras.js for how to add them. Tap Demo to see an example with fake door data.'));
     return;
   }
   list.replaceChildren(...profiles.map((p) => {

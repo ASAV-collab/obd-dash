@@ -16,7 +16,7 @@ It works offline after the first visit, and you can install it like an app.
 | **Live data** | Every value your car supports, updating live, with a search box. |
 | **Vehicle** | VIN, calibration ID, engine computer name, protocol, battery voltage, distance since codes were cleared, and an adapter log for troubleshooting. |
 | **Extras** | A place for brand-specific data like doors and locks (see the honest note below). |
-| **Demo** | A pretend car so you can try every screen with no adapter. |
+| **Demo** | A pretend car so you can try every screen with no adapter. Tap **Demo** to turn it on (a blue DEMO MODE bar shows at the top) and **Exit demo** to turn it off, which clears all the fake readings and codes. |
 
 US units (mph, °F, psi) by default. Switch to metric in Settings.
 
@@ -26,7 +26,7 @@ US units (mph, °F, psi) by default. Switch to metric in Settings.
 - **Android phone** using **Google Chrome**
 - The **Veepeak OBDCheck BLE** (or another ELM327 Bluetooth LE adapter)
 
-> **iPhone and iPad won't work.** Safari and the other iPhone browsers don't support Web Bluetooth, which this app needs to talk to the adapter. Demo mode still opens on an iPhone.
+> **iPhone and iPad:** Safari and Chrome on iPhone don't support Web Bluetooth, which this app needs to talk to the adapter. Use the free **Bluefy** browser app from the App Store instead: open the same link in Bluefy, tap **Connect**, and allow Bluetooth if it asks (iPhone **Settings > Bluefy > Bluetooth**). Bluefy is made for Web Bluetooth sites, but this app hasn't been tested with it on a real car yet, so Chrome on Android or Windows is the surest choice. Demo mode works in any browser.
 
 ## Open the app
 
@@ -120,7 +120,8 @@ With [Node.js](https://nodejs.org) installed, run `npm test` in this folder. The
 
 | Problem | Try this |
 |---|---|
-| No Bluetooth list appears | Use Chrome or Edge (Windows) or Chrome (Android), opened from an https link or localhost. |
+| No Bluetooth list appears | Use Chrome or Edge (Windows), Chrome (Android), or Bluefy (iPhone), opened from the https link or localhost. |
+| "Could not connect" with no car | That's expected: the adapter only turns on when it's plugged into a car. |
 | Adapter not listed | Ignition on, adapter light on, not paired in OS settings, no other app connected, then try "Show every Bluetooth device" in Settings. |
 | "The car did not answer" | Turn the ignition fully ON, wait a few seconds, and connect again. |
 | A gauge says "Not on this car" | Your car doesn't report that value over OBD2. That's normal. |

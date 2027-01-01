@@ -17,7 +17,7 @@ import { PIDS, PID_BY_NUMBER, pidHex } from './pids.js';
 import { convert, formatValue } from './units.js';
 import { describeCode, SEVERITY } from './dtc.js';
 import { PROFILES, readExtra } from './extras.js';
-import { TILES, remember } from './health.js';
+import { TILES, remember, clearHistory } from './health.js';
 import { partsForCode, partsForTile, STORES, searchText } from './parts.js';
 
 // ---------- Small helpers -------------------------------------------------
@@ -222,17 +222,28 @@ function setStatus(text, tone) {
 }
 
 function setConnectedUi() {
-  $('#btn-connect').textContent = state.connected ? 'Disconnect' : 'Connect';
-  $('#btn-connect').classList.toggle('primary', !state.connected);
-  $('#btn-demo').hidden = state.connected;
+  const demoOn = state.connected && state.demo;
+  const realOn = state.connected && !state.demo;
+  // Connect button: hidden in Demo mode, says Disconnect when a real car is connected.
+  $('#btn-connect').hidden = demoOn;
+  $('#btn-connect').textContent = realOn ? 'Disconnect' : 'Connect';
+  $('#btn-connect').classList.toggle('primary', !realOn);
+  // Demo button works as an on/off switch.
+  $('#btn-demo').hidden = realOn;
+  $('#btn-demo').textContent = demoOn ? 'Exit demo' : 'Demo';
+  $('#btn-demo').classList.toggle('demo-on', demoOn);
+  $('#demo-banner').hidden = !demoOn;
+  document.body.classList.toggle('demo', demoOn);
   $('#dash-hint').hidden = state.connected;
 }
 
 async function connect(demo) {
   if (state.connected) return disconnect();
   if (!demo && !webBluetoothAvailable()) {
-    showModal(h('div', {}, h('h3', {}, 'Bluetooth is not available here'),
-      h('p', {}, 'Open this app in Chrome or Edge on Windows, or Chrome on Android. iPhone and iPad browsers do not support Web Bluetooth yet.'),
+    showModal(h('div', {}, h('h3', {}, 'Bluetooth is not available in this browser'),
+      isIos()
+        ? h('p', {}, 'Safari and Chrome on iPhone can\'t use Bluetooth adapters. Open this same link in the free Bluefy app (a browser made for Web Bluetooth) and connect from there.')
+        : h('p', {}, 'Open this app in Chrome or Edge on Windows, or Chrome on Android.'),
       h('p', { class: 'muted' }, 'You can still try everything with the Demo button.')), [['OK']]);
     return;
   }
@@ -253,15 +264,15 @@ async function connect(demo) {
     if (state.transport) await state.transport.disconnect();
     state.transport = null;
     setStatus('Not connected', 'off');
-    if (e?.name === 'NotFoundError') return;   // you closed the picker
-    showModal(h('div', {}, h('h3', {}, 'Could not connect'), h('p', {}, e.message || String(e)), connectTips()), [['OK']]);
+    if (e?.name === 'NotFoundError' || e?.name === 'AbortError' || /cancel/i.test(e?.message || '')) return;   // you closed the picker
+    showModal(h('div', {}, h('h3', {}, 'Could not connect'), h('p', {}, e.message || String(e)), h('p', { class: 'muted small' }, `Details: ${e?.name || 'Error'}`), connectTips()), [['OK']]);
     return;
   }
   state.car = car;
   state.demo = demo;
   state.connected = true;
   state.values = {};
-  setStatus(demo ? 'Demo car' : `Connected · ${car.protocolName.replace(/^AUTO, ?/i, '') || 'OBD2'}`, demo ? 'demo' : 'on');
+  setStatus(demo ? 'DEMO' : `Connected · ${car.protocolName.replace(/^AUTO, ?/i, '') || 'OBD2'}`, demo ? 'demo' : 'on');
   setConnectedUi();
   markUnsupportedGauges();
   keepScreenOn(true);
@@ -270,13 +281,18 @@ async function connect(demo) {
   scanCodes(true);   // quick first look at codes so the check engine tile fills in
 }
 
+function isIos() {
+  return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
 function connectTips() {
   return h('ul', { class: 'muted' },
     h('li', {}, 'Plug the adapter into the OBD2 port (under the dash, near your knees) and turn the ignition ON.'),
     h('li', {}, 'Close any other app that might be connected to the adapter (it takes one connection at a time).'),
     h('li', {}, 'Don\'t pair it in Windows or Android Bluetooth settings. This app connects to it directly.'),
     h('li', {}, 'On Android, allow Chrome "Nearby devices" (and Location on older phones) if it asks.'),
-    h('li', {}, 'Adapter not in the list? Turn on "Show every Bluetooth device" in Settings.'));
+    h('li', {}, 'Adapter not in the list? Turn on "Show every Bluetooth device" in Settings.'),
+    isIos() ? h('li', {}, 'On iPhone, use the Bluefy app, and allow it to use Bluetooth in the iPhone Settings app (Settings > Bluefy).') : null);
 }
 
 async function disconnect() {
@@ -291,6 +307,25 @@ async function disconnect() {
   Object.values(gauges).forEach((g) => g.set(null));
   state.voltage = null;
   state.values = {};
+  clearHistory();
+  if (state.demo) {
+    // Leaving Demo mode: forget every fake reading and code.
+    state.demo = false;
+    state.codes = JSON.parse(localStorage.getItem('obd-dash-last-codes') || 'null');
+    state.freeze = null;
+    state.selectedCode = null;
+    $('#misfire-bars').replaceChildren();
+    $('#misfire-codes').replaceChildren();
+    $('#ready-summary').textContent = '';
+    $('#ready-list').replaceChildren();
+    $('#vehicle-table').replaceChildren(h('div', { class: 'muted' }, 'Connect to read your car\'s VIN and details.'));
+    $('#live-table tbody').replaceChildren();
+    $('#live-count').textContent = '';
+    toast('Demo mode is off.');
+  }
+  setConnectedUi();
+  renderCodes();
+  renderExtras();
   updateTiles();
 }
 
@@ -367,7 +402,7 @@ async function scanCodes(quiet = false) {
   try {
     const codes = await paused(() => state.car.readCodes());
     state.codes = { ...codes, live: true, demo: state.demo };
-    localStorage.setItem('obd-dash-last-codes', JSON.stringify({ ...state.codes, live: false }));
+    if (!state.demo) localStorage.setItem('obd-dash-last-codes', JSON.stringify({ ...state.codes, live: false }));
     state.freeze = null;
     if (codes.stored.length) {
       try { state.freeze = await paused(() => state.car.readFreezeFrame()); } catch { /* not supported */ }
@@ -656,18 +691,21 @@ function setupSettings() {
   $('#set-redline').addEventListener('change', (e) => { settings.redline = Math.max(3000, Math.min(12000, Number(e.target.value) || 6500)); saveSettings(); reconfigureGauges(); });
   $('#set-showall').addEventListener('change', (e) => { settings.showAll = e.target.checked; saveSettings(); });
   if (!webBluetoothAvailable()) {
-    $('#browser-note').textContent = 'This browser can\'t use Bluetooth. Use Chrome or Edge on Windows, or Chrome on Android. (iPhone and iPad browsers don\'t support Web Bluetooth.) Demo mode still works.';
+    $('#browser-note').textContent = isIos()
+      ? 'This browser can\'t use Bluetooth. On iPhone, open this link in the Bluefy app instead. Demo mode still works here.'
+      : 'This browser can\'t use Bluetooth. Use Chrome or Edge on Windows, or Chrome on Android. Demo mode still works.';
   }
 }
 
 // ---------- Offline support and updates --------------------------------------
 
+let updateRequested = false;
 function setupServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
   navigator.serviceWorker.register('sw.js').then((reg) => {
     const offer = (worker) => {
       $('#update-banner').hidden = false;
-      $('#btn-reload').onclick = () => worker.postMessage('skipWaiting');
+      $('#btn-reload').onclick = () => { updateRequested = true; worker.postMessage('skipWaiting'); };
     };
     if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
     reg.addEventListener('updatefound', () => {
@@ -675,8 +713,10 @@ function setupServiceWorker() {
       w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) offer(w); });
     });
   }).catch(() => { /* offline support is optional */ });
+  // Reload only when you tapped "Update now". (The very first visit also fires this
+  // event, and reloading then used to throw you out of Demo mode.)
   let reloaded = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (updateRequested && !reloaded) { reloaded = true; location.reload(); } });
 }
 
 // ---------- Start ------------------------------------------------------------
@@ -690,7 +730,8 @@ function start() {
   renderExtras();
   document.querySelectorAll('.nav button').forEach((b) => b.addEventListener('click', () => showPage(b.dataset.page)));
   $('#btn-connect').addEventListener('click', () => connect(false));
-  $('#btn-demo').addEventListener('click', () => connect(true));
+  $('#btn-demo').addEventListener('click', () => (state.connected && state.demo ? disconnect() : connect(true)));
+  $('#btn-exit-demo').addEventListener('click', () => disconnect());
   $('#btn-scan').addEventListener('click', () => (state.connected ? scanCodes() : toast('Connect first.')));
   $('#btn-clear').addEventListener('click', confirmClear);
   $('#btn-misfire').addEventListener('click', readMisfires);

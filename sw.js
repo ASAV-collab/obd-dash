@@ -3,7 +3,7 @@
 // with no internet (handy in a garage or parking lot).
 // When you change any file, bump VERSION so phones pick up the new copy.
 // ---------------------------------------------------------------------------
-const VERSION = 'obd-dash-v2';
+const VERSION = 'obd-dash-v3';
 const FILES = [
   './', './index.html', './styles.css', './manifest.json',
   './js/app.js', './js/ble.js', './js/elm327.js', './js/pids.js', './js/units.js',

@@ -8,7 +8,7 @@
 //   - every reply ends with a ">" prompt, which means "ready for more"
 //
 // Works in Chrome or Edge on Windows, and Chrome on Android.
-// It does NOT work in Safari on iPhone/iPad (Apple doesn't support Web Bluetooth).
+// On iPhone/iPad, Safari and Chrome don't support Web Bluetooth; the Bluefy app does.
 // ---------------------------------------------------------------------------
 
 // Bluetooth "service" IDs used by common ELM327 BLE adapters.
@@ -48,7 +48,7 @@ export class BleTransport {
    */
   async connect(showAll = false) {
     if (!webBluetoothAvailable()) {
-      throw new Error('This browser has no Bluetooth support. Use Chrome or Edge on Windows, or Chrome on Android.');
+      throw new Error('This browser has no Bluetooth support. Use Chrome or Edge on Windows, Chrome on Android, or the Bluefy app on iPhone.');
     }
     const options = showAll
       ? { acceptAllDevices: true, optionalServices: KNOWN_SERVICES }
@@ -121,8 +121,10 @@ export class BleTransport {
       // BLE packets are small, so send in 20-byte pieces.
       for (let i = 0; i < bytes.length; i += 20) {
         const chunk = bytes.slice(i, i + 20);
-        if (this.tx.properties.writeWithoutResponse) await this.tx.writeValueWithoutResponse(chunk);
-        else await this.tx.writeValueWithResponse(chunk);
+        // Some browsers (like Bluefy on iPhone) only have the older writeValue().
+        if (this.tx.properties.writeWithoutResponse && this.tx.writeValueWithoutResponse) await this.tx.writeValueWithoutResponse(chunk);
+        else if (this.tx.writeValueWithResponse) await this.tx.writeValueWithResponse(chunk);
+        else await this.tx.writeValue(chunk);
       }
       const timedOut = await Promise.race([gotPrompt.then(() => false), sleep(timeoutMs).then(() => true)]);
       this.waiter = null;

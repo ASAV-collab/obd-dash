@@ -18,6 +18,9 @@ export function remember(pid, value) {
   list.push([now, value]);
   while (list.length && now - list[0][0] > 12000) list.shift();   // keep the last 12 seconds
 }
+export function clearHistory() {
+  for (const k of Object.keys(history)) delete history[k];
+}
 function swing(pid) {
   const list = history[pid] ?? [];
   if (list.length < 6) return null;                                // not enough readings yet

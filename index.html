@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>OBD Dash</title>
+  <meta name="theme-color" content="#0b0f17">
+  <meta name="description" content="Digital dash and scan tool for a Bluetooth ELM327 OBD2 adapter. Works offline.">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Top bar: name, connection status, and the two main buttons -->
+  <header class="topbar">
+    <div class="brand"><span class="logo">◉</span> OBD Dash</div>
+    <div id="status" class="pill off">Not connected</div>
+    <div class="top-actions">
+      <button id="btn-connect" class="btn primary">Connect</button>
+      <button id="btn-demo" class="btn">Demo</button>
+    </div>
+  </header>
+
+  <div id="update-banner" class="banner" hidden>
+    A new version is ready. <button id="btn-reload" class="btn small">Update now</button>
+  </div>
+
+  <div class="layout">
+    <!-- Menu: a sidebar on laptops, a row of tabs on phones -->
+    <nav class="nav" id="nav">
+      <button data-page="dash" class="active"><span>⏱</span>Dashboard</button>
+      <button data-page="codes"><span>⚠</span>Codes<b id="nav-code-count" hidden></b></button>
+      <button data-page="misfire"><span>✦</span>Misfires</button>
+      <button data-page="ready"><span>✔</span>Readiness</button>
+      <button data-page="live"><span>≡</span>Live data</button>
+      <button data-page="vehicle"><span>🚗</span>Vehicle</button>
+      <button data-page="extras"><span>🔒</span>Extras</button>
+      <button data-page="settings"><span>⚙</span>Settings</button>
+    </nav>
+
+    <main>
+      <!-- ============ DASHBOARD ============ -->
+      <section id="page-dash" class="page active">
+        <div class="hint" id="dash-hint">Tap <b>Connect</b> to pick your OBD2 adapter, or <b>Demo</b> to try it with a pretend car.</div>
+        <div class="gauges big">
+          <canvas id="g-rpm"></canvas>
+          <canvas id="g-speed"></canvas>
+        </div>
+        <div class="gauges small">
+          <canvas id="g-coolant"></canvas>
+          <canvas id="g-throttle"></canvas>
+          <canvas id="g-load"></canvas>
+          <canvas id="g-boost"></canvas>
+        </div>
+        <div class="tiles" id="dash-tiles"></div>
+      </section>
+
+      <!-- ============ TROUBLE CODES ============ -->
+      <section id="page-codes" class="page">
+        <div class="card summary" id="codes-summary">
+          <div>
+            <div class="big-status" id="mil-status">Check engine light: unknown</div>
+            <div class="muted" id="codes-when">Tap "Scan for codes" to read your car.</div>
+          </div>
+          <div class="row">
+            <button id="btn-scan" class="btn primary">Scan for codes</button>
+            <button id="btn-clear" class="btn danger">Clear codes…</button>
+          </div>
+        </div>
+        <div class="split">
+          <div id="codes-list" class="codes-list"></div>
+          <div id="code-detail" class="card detail"><div class="muted">Tap a code to see what it means.</div></div>
+        </div>
+        <div class="card" id="freeze-card" hidden>
+          <h3>Freeze frame <span class="muted small">(snapshot when <span id="freeze-code"></span> was saved)</span></h3>
+          <div class="kv" id="freeze-table"></div>
+        </div>
+      </section>
+
+      <!-- ============ MISFIRES ============ -->
+      <section id="page-misfire" class="page">
+        <div class="card">
+          <div class="row spread">
+            <h3>Misfires by cylinder</h3>
+            <button id="btn-misfire" class="btn">Refresh</button>
+          </div>
+          <p class="muted">Counts come from the car's own misfire test. "This drive" is the current or last drive, "Average" is over the last 10 drives. A few now and then is normal. A cylinder with much higher numbers than the others has a problem.</p>
+          <div id="misfire-bars"></div>
+          <div id="misfire-codes"></div>
+        </div>
+      </section>
+
+      <!-- ============ READINESS ============ -->
+      <section id="page-ready" class="page">
+        <div class="card">
+          <div class="row spread">
+            <h3>Emissions readiness</h3>
+            <button id="btn-ready" class="btn">Refresh</button>
+          </div>
+          <p class="muted">These are self-tests the car runs while you drive. Emissions tests usually need them to be <b>Ready</b>. After clearing codes or a dead battery they reset, and it takes some normal driving (often a few days) for them to finish again.</p>
+          <div id="ready-summary" class="big-status"></div>
+          <div id="ready-list" class="monitor-list"></div>
+        </div>
+      </section>
+
+      <!-- ============ LIVE DATA (all PIDs) ============ -->
+      <section id="page-live" class="page">
+        <div class="card">
+          <div class="row spread">
+            <h3>All live data <span class="muted small" id="live-count"></span></h3>
+            <input id="live-filter" class="input" placeholder="Search…" aria-label="Search live data">
+          </div>
+          <p class="muted">Every value your car says it supports, updating live.</p>
+          <table class="table" id="live-table"><thead><tr><th>PID</th><th>Name</th><th class="num">Value</th></tr></thead><tbody></tbody></table>
+        </div>
+      </section>
+
+      <!-- ============ VEHICLE INFO ============ -->
+      <section id="page-vehicle" class="page">
+        <div class="card">
+          <div class="row spread">
+            <h3>Vehicle info</h3>
+            <button id="btn-vehicle" class="btn">Refresh</button>
+          </div>
+          <div class="kv" id="vehicle-table"><div class="muted">Connect to read your car's VIN and details.</div></div>
+        </div>
+        <div class="card">
+          <h3>Adapter log</h3>
+          <p class="muted">What was sent to and received from the adapter. Handy if something doesn't work.</p>
+          <pre id="adapter-log" class="log">Nothing yet.</pre>
+        </div>
+      </section>
+
+      <!-- ============ EXTRAS (manufacturer-specific) ============ -->
+      <section id="page-extras" class="page">
+        <div class="card warn-card">
+          <h3>Doors, locks and other brand-specific data</h3>
+          <p>Door and lock status is <b>not part of standard OBD2</b>. Every brand keeps it in its own module with its own codes, and on many cars a basic Bluetooth adapter can't reach it at all. So this page only shows values you add for your exact car (instructions are in <code>js/extras.js</code>). Demo mode shows fake door data so you can see how it looks.</p>
+        </div>
+        <div id="extras-list"></div>
+      </section>
+
+      <!-- ============ SETTINGS ============ -->
+      <section id="page-settings" class="page">
+        <div class="card">
+          <h3>Settings</h3>
+          <label class="setting">Units
+            <select id="set-units" class="input">
+              <option value="us">US (mph, °F, psi)</option>
+              <option value="metric">Metric (km/h, °C, kPa)</option>
+            </select>
+          </label>
+          <label class="setting">Redline (RPM where the red zone starts)
+            <input id="set-redline" class="input" type="number" min="3000" max="12000" step="100">
+          </label>
+          <label class="setting check"><input id="set-showall" type="checkbox"> Show every Bluetooth device when connecting (use this if your adapter doesn't appear)</label>
+          <p class="muted" id="about">OBD Dash. Read-only: it never reprograms your car. The only change it can make is clearing codes, and it asks first.</p>
+          <p class="muted" id="browser-note"></p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Pop-up used for the "Clear codes?" question and code details on phones -->
+  <dialog id="modal">
+    <div id="modal-body"></div>
+    <div class="row end" id="modal-actions"></div>
+  </dialog>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

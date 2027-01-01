@@ -1,0 +1,12 @@
+{
+  "name": "obd-dash",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Digital dash and scan tool for a Bluetooth ELM327 OBD2 adapter. No build step: open index.html from a web server.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/obd.test.mjs tests/car.test.mjs",
+    "start": "python serve.py"
+  },
+  "license": "MIT"
+}

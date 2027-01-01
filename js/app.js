@@ -52,6 +52,20 @@ const SETTINGS_KEY = 'obd-dash-settings';
 const settings = { units: 'us', redline: 6500, showAll: false, car: '', ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') };
 const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 
+// ---------- Saved codes ------------------------------------------------------
+// The last REAL scan is saved so you can look at it later with no adapter.
+// Older versions of the app also saved DEMO codes here by mistake, so any
+// saved demo codes are thrown away.
+const CODES_KEY = 'obd-dash-last-codes';
+function loadSavedCodes() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CODES_KEY) || 'null');
+    if (saved && !saved.demo) return saved;
+  } catch { /* unreadable: forget it */ }
+  localStorage.removeItem(CODES_KEY);
+  return null;
+}
+
 // ---------- App state -----------------------------------------------------
 
 const state = {
@@ -63,7 +77,7 @@ const state = {
   values: {},         // latest live values { pid: metricValue }
   voltage: null,
   paused: 0,          // >0 while a one-off read (codes, VIN...) runs
-  codes: JSON.parse(localStorage.getItem('obd-dash-last-codes') || 'null'),
+  codes: loadSavedCodes(),
   freeze: null,
   selectedCode: null,
   livePos: 0,
@@ -311,7 +325,7 @@ async function disconnect() {
   if (state.demo) {
     // Leaving Demo mode: forget every fake reading and code.
     state.demo = false;
-    state.codes = JSON.parse(localStorage.getItem('obd-dash-last-codes') || 'null');
+    state.codes = loadSavedCodes();
     state.freeze = null;
     state.selectedCode = null;
     $('#misfire-bars').replaceChildren();
@@ -402,7 +416,7 @@ async function scanCodes(quiet = false) {
   try {
     const codes = await paused(() => state.car.readCodes());
     state.codes = { ...codes, live: true, demo: state.demo };
-    if (!state.demo) localStorage.setItem('obd-dash-last-codes', JSON.stringify({ ...state.codes, live: false }));
+    if (!state.demo) localStorage.setItem(CODES_KEY, JSON.stringify({ ...state.codes, live: false, demo: false }));
     state.freeze = null;
     if (codes.stored.length) {
       try { state.freeze = await paused(() => state.car.readFreezeFrame()); } catch { /* not supported */ }
@@ -685,6 +699,16 @@ function setupSettings() {
   $('#set-units').value = settings.units;
   $('#set-redline').value = settings.redline;
   $('#set-showall').checked = settings.showAll;
+  $('#btn-reset').addEventListener('click', async () => {
+    const ok = await showModal(h('div', {}, h('h3', {}, 'Reset the app?'),
+      h('p', {}, 'This forgets saved codes and your settings on this device. It doesn\'t touch your car.')),
+    [['Cancel'], ['Reset', 'danger', true]]);
+    if (!ok) return;
+    if (state.connected) await disconnect();
+    localStorage.removeItem(CODES_KEY);
+    localStorage.removeItem(SETTINGS_KEY);
+    location.reload();
+  });
   $('#set-car').value = settings.car || '';
   $('#set-car').addEventListener('change', (e) => { settings.car = e.target.value.trim(); saveSettings(); });
   $('#set-units').addEventListener('change', (e) => { settings.units = e.target.value; saveSettings(); reconfigureGauges(); if (state.car) markUnsupportedGauges(); updateGauges(); updateTiles(); renderCodes(); buildLiveTable(); });
@@ -699,24 +723,14 @@ function setupSettings() {
 
 // ---------- Offline support and updates --------------------------------------
 
-let updateRequested = false;
 function setupServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
-  navigator.serviceWorker.register('sw.js').then((reg) => {
-    const offer = (worker) => {
-      $('#update-banner').hidden = false;
-      $('#btn-reload').onclick = () => { updateRequested = true; worker.postMessage('skipWaiting'); };
-    };
-    if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
-    reg.addEventListener('updatefound', () => {
-      const w = reg.installing;
-      w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) offer(w); });
-    });
-  }).catch(() => { /* offline support is optional */ });
-  // Reload only when you tapped "Update now". (The very first visit also fires this
-  // event, and reloading then used to throw you out of Demo mode.)
-  let reloaded = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (updateRequested && !reloaded) { reloaded = true; location.reload(); } });
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').catch(() => { /* offline support is optional */ });
+  // A newer version has been downloaded. Offer a reload, but never reload by
+  // itself, so you're not thrown out of Demo mode or a live session.
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) $('#update-banner').hidden = false; });
+  $('#btn-reload').onclick = () => location.reload();
 }
 
 // ---------- Start ------------------------------------------------------------

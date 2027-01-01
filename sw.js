@@ -3,7 +3,7 @@
 // with no internet (handy in a garage or parking lot).
 // When you change any file, bump VERSION so phones pick up the new copy.
 // ---------------------------------------------------------------------------
-const VERSION = 'obd-dash-v3';
+const VERSION = 'obd-dash-v4';
 const FILES = [
   './', './index.html', './styles.css', './manifest.json',
   './js/app.js', './js/ble.js', './js/elm327.js', './js/pids.js', './js/units.js',
@@ -12,7 +12,7 @@ const FILES = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -24,15 +24,21 @@ self.addEventListener('activate', (e) => {
 // The app asks for this when you tap "Update now".
 self.addEventListener('message', (e) => { if (e.data === 'skipWaiting') self.skipWaiting(); });
 
-// Use the saved copy first (instant and offline), then check online for a newer one.
+// Online: get the newest file from the internet (and save a copy).
+// Offline, or if the internet is too slow: use the saved copy.
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
-  e.respondWith(caches.open(VERSION).then(async (cache) => {
-    const saved = await cache.match(e.request, { ignoreSearch: true });
-    const fresh = fetch(e.request).then((res) => {
+  e.respondWith((async () => {
+    const cache = await caches.open(VERSION);
+    try {
+      const res = await Promise.race([
+        fetch(e.request, { cache: 'no-cache' }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('slow')), 4000)),
+      ]);
       if (res.ok) cache.put(e.request, res.clone());
       return res;
-    }).catch(() => saved || cache.match('./index.html'));
-    return saved || fresh;
-  }));
+    } catch {
+      return (await cache.match(e.request, { ignoreSearch: true })) || (await cache.match('./index.html'));
+    }
+  })());
 });

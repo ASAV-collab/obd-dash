@@ -53,6 +53,7 @@
           <canvas id="g-load"></canvas>
           <canvas id="g-boost"></canvas>
         </div>
+        <h3 class="section-title">Status <span class="muted small">tap any tile to learn more</span></h3>
         <div class="tiles" id="dash-tiles"></div>
       </section>
 
@@ -145,6 +146,9 @@
       <section id="page-settings" class="page">
         <div class="card">
           <h3>Settings</h3>
+          <label class="setting">Your car (year, make, model) <span class="muted small">used for Shop parts searches</span>
+            <input id="set-car" class="input" placeholder="e.g. 2012 Honda Civic" autocomplete="off">
+          </label>
           <label class="setting">Units
             <select id="set-units" class="input">
               <option value="us">US (mph, °F, psi)</option>

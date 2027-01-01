@@ -8,8 +8,9 @@ It works offline after the first visit, and you can install it like an app.
 
 | Screen | What you get |
 |---|---|
-| **Dashboard** | Big live gauges for RPM, speed, coolant temperature, throttle, engine load and boost/vacuum, plus tiles for battery voltage, check engine light, intake and outside air temperature, fuel level, oil temperature, air flow, timing, fuel trims, fuel use and engine run time. |
+| **Dashboard** | Big live gauges for RPM, speed, coolant temperature, throttle, engine load and boost/vacuum. Below them, **status tiles** that turn **green** (good), **yellow** (keep an eye on it), **red** (bad) or **blue** (still warming up): check engine light, battery, coolant, intake air, outside air, fuel level, oil temp, engine load, fuel trims, both oxygen sensors, air flow, timing, catalyst temp and more. Tap a tile to see what it means, the normal range and what a bad value could mean. Readings your car doesn't report are hidden. |
 | **Codes** | Reads **stored**, **pending** and **permanent** trouble codes, grouped by type and by system (engine, body, chassis, network). Tap any code for a plain-English meaning, how serious it is, likely causes and what to do. Shows the **freeze frame** (what the engine was doing when the code was saved). **Clear codes** asks you to confirm first. |
+| **Shop parts** | When a code or tile is bad, a **Shop parts** list shows the usual suspect parts with plain search links at Amazon, AutoZone, O'Reilly and Google Shopping (no affiliate tags or tracking). Add your car's year, make and model in Settings and the searches include it. These are likely parts, not a diagnosis. |
 | **Misfires** | Misfire counts per cylinder, from the car's own misfire test (on newer cars that report it). |
 | **Readiness** | The emissions self-tests, and which ones are Ready or Not ready yet. |
 | **Live data** | Every value your car supports, updating live, with a search box. |
@@ -104,6 +105,8 @@ There's no build step. Edit the files, refresh the browser, done.
 | `js/dtc.js` | Code decoding and severity |
 | `js/gauge.js` | How the round gauges are drawn |
 | `js/simulator.js` | The demo car |
+| `js/health.js` | The status tiles: green/yellow/red limits and the tap explanations (change the numbers here) |
+| `js/parts.js` | Which parts go with which codes and tiles, and the store search links |
 | `js/extras.js` | Brand-specific data (doors etc.) and the template |
 | `sw.js` | Offline support |
 

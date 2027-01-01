@@ -3,11 +3,11 @@
 // with no internet (handy in a garage or parking lot).
 // When you change any file, bump VERSION so phones pick up the new copy.
 // ---------------------------------------------------------------------------
-const VERSION = 'obd-dash-v1';
+const VERSION = 'obd-dash-v2';
 const FILES = [
   './', './index.html', './styles.css', './manifest.json',
   './js/app.js', './js/ble.js', './js/elm327.js', './js/pids.js', './js/units.js',
-  './js/dtc.js', './js/dtc-codes.js', './js/simulator.js', './js/gauge.js', './js/extras.js',
+  './js/dtc.js', './js/dtc-codes.js', './js/simulator.js', './js/gauge.js', './js/extras.js', './js/health.js', './js/parts.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',
 ];
 

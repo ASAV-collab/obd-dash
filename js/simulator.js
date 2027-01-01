@@ -84,7 +84,7 @@ export class DemoCar {
       case 0x2C: return throttle > 30 ? 0 : 12;
       case 0x2D: return 0;
       case 0x2E: return 18;
-      case 0x2F: return 63;
+      case 0x2F: return 9;                             // low fuel, so a tile shows red
       case 0x30: return this.cleared ? 0 : 27;
       case 0x31: return this.cleared ? 0 : 1387;
       case 0x33: return 99;

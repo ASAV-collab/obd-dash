@@ -63,13 +63,14 @@ export function describeCode(code) {
 
   if (entry) {
     const [title, severity, causeKey] = entry;
-    return { code, title, system, severity, causes: CAUSES[causeKey] ?? CAUSES.general, known: true, manufacturer, category };
+    return { code, title, system, severity, causeKey, causes: CAUSES[causeKey] ?? CAUSES.general, known: true, manufacturer, category };
   }
   return {
     code,
     title: manufacturer ? `${system.short} code (brand-specific)` : `${system.short} code`,
     system,
     severity: 2,
+    causeKey: 'general',
     causes: CAUSES.general,
     known: false,
     manufacturer,

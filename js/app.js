@@ -17,6 +17,8 @@ import { PIDS, PID_BY_NUMBER, pidHex } from './pids.js';
 import { convert, formatValue } from './units.js';
 import { describeCode, SEVERITY } from './dtc.js';
 import { PROFILES, readExtra } from './extras.js';
+import { TILES, remember } from './health.js';
+import { partsForCode, partsForTile, STORES, searchText } from './parts.js';
 
 // ---------- Small helpers -------------------------------------------------
 
@@ -47,7 +49,7 @@ const timeText = (ms) => new Date(ms).toLocaleString([], { month: 'short', day: 
 // ---------- Settings (saved in this browser) ------------------------------
 
 const SETTINGS_KEY = 'obd-dash-settings';
-const settings = { units: 'us', redline: 6500, showAll: false, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') };
+const settings = { units: 'us', redline: 6500, showAll: false, car: '', ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') };
 const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 
 // ---------- App state -----------------------------------------------------
@@ -119,60 +121,80 @@ function markUnsupportedGauges() {
   }
 }
 
-// ---------- Dashboard tiles ------------------------------------------------
+// ---------- Dashboard status tiles -------------------------------------------
+// The tiles, their green/yellow/red rules and explanations live in health.js.
 
-const TILES = [
-  { id: 'battery', label: 'Battery', special: 'voltage' },
-  { id: 'mil', label: 'Check engine light', special: 'mil' },
-  { id: 'iat', label: 'Intake air', pid: 0x0f },
-  { id: 'ambient', label: 'Outside air', pid: 0x46 },
-  { id: 'fuel', label: 'Fuel level', pid: 0x2f },
-  { id: 'oil', label: 'Oil temp', pid: 0x5c },
-  { id: 'maf', label: 'Air flow (MAF)', pid: 0x10 },
-  { id: 'timing', label: 'Timing advance', pid: 0x0e },
-  { id: 'stft', label: 'Short fuel trim', pid: 0x06 },
-  { id: 'ltft', label: 'Long fuel trim', pid: 0x07 },
-  { id: 'fuelrate', label: 'Fuel use', pid: 0x5e },
-  { id: 'runtime', label: 'Engine run time', pid: 0x1f },
-];
-
-function setupTiles() {
-  const wrap = $('#dash-tiles');
-  wrap.replaceChildren(...TILES.map((t) => h('div', { class: 'tile', id: `tile-${t.id}` },
-    h('div', { class: 'label' }, t.label), h('div', { class: 'value' }, '--'))));
+function tileValue(t) {
+  if (t.special === 'voltage') return state.voltage ?? state.values[0x42] ?? null;
+  if (t.special === 'mil') return state.codes?.milOn ?? null;
+  return state.values[t.pid] ?? null;
 }
 
-function setTile(id, text, unit = '', tone = '') {
-  const el = $(`#tile-${id}`);
-  if (!el) return;
-  el.className = `tile ${tone}`;
-  const value = el.querySelector('.value');
-  value.replaceChildren(text, unit ? h('small', {}, unit) : '');
+function tileContext() {
+  const rpm = state.values[0x0c] ?? 0;
+  const running = rpm > 400 || (state.voltage ?? 0) > 13.2;
+  return { running, idle: running && (state.values[0x0d] ?? 0) < 2 };
+}
+
+/** Rate one tile: returns {tone, word, text, unit, value}. */
+function rateTile(t) {
+  const v = tileValue(t);
+  if (v === null) return { tone: '', word: t.special === 'mil' ? 'Tap Codes' : '', text: '--', unit: '', value: null };
+  const r = t.rate(v, tileContext());
+  if (t.special === 'mil') return { ...r, text: r.word, word: '', unit: '', value: v };
+  const kind = t.kind ?? PID_BY_NUMBER.get(t.pid).kind;
+  const c = convert(kind, v, settings.units);
+  let text = typeof c.value === 'number' ? c.value.toFixed(c.decimals) : String(c.value);
+  let unit = c.unit;
+  if (t.id === 'runtime') { text = `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, '0')}`; unit = 'min'; }
+  return { ...r, text, unit, value: v };
+}
+
+function setupTiles() {
+  $('#dash-tiles').replaceChildren(...TILES.map((t) => h('button', { class: 'tile', id: `tile-${t.id}`, onclick: () => showTileInfo(t) },
+    h('div', { class: 'label' }, t.label),
+    h('div', { class: 'value' }, '--'),
+    h('div', { class: 'word' }, ''))));
 }
 
 function updateTiles() {
   for (const t of TILES) {
-    if (t.special === 'voltage') {
-      const v = state.voltage ?? state.values[0x42];
-      const tone = v == null ? '' : v < 11.8 ? 'bad' : v < 12.2 || v > 15 ? 'warn' : 'good';
-      setTile('battery', v == null ? '--' : v.toFixed(1), v == null ? '' : 'V', tone);
-      continue;
-    }
-    if (t.special === 'mil') {
-      const on = state.codes?.milOn;
-      setTile('mil', on == null ? 'Scan codes' : on ? 'ON' : 'OFF', '', on == null ? '' : on ? 'bad' : 'good');
-      continue;
-    }
-    if (state.car && !state.car.supported.has(t.pid)) { setTile(t.id, 'Not on this car', '', 'na'); continue; }
-    const def = PID_BY_NUMBER.get(t.pid);
-    const c = convert(def.kind, state.values[t.pid], settings.units);
-    if (c.value === null) { setTile(t.id, '--'); continue; }
-    let tone = '';
-    if (t.id === 'stft' || t.id === 'ltft') tone = Math.abs(c.value) > 20 ? 'bad' : Math.abs(c.value) > 10 ? 'warn' : '';
-    if (t.id === 'fuel') tone = c.value < 12 ? 'warn' : '';
-    const text = t.id === 'runtime' ? `${Math.floor(c.value / 60)}:${String(Math.floor(c.value % 60)).padStart(2, '0')}` : c.value.toFixed(c.decimals);
-    setTile(t.id, text, t.id === 'runtime' ? 'min' : c.unit, tone);
+    const el = $(`#tile-${t.id}`);
+    if (!el) continue;
+    // Hide readings this car doesn't report (battery and check engine always show).
+    el.hidden = !!(state.car && t.pid && !state.car.supported.has(t.pid));
+    if (el.hidden) continue;
+    const r = rateTile(t);
+    el.className = `tile ${r.tone}`;
+    el.querySelector('.value').replaceChildren(r.text, r.unit ? h('small', {}, r.unit) : '');
+    el.querySelector('.word').textContent = r.word;
   }
+}
+
+function showTileInfo(t) {
+  const r = rateTile(t);
+  const parts = r.tone === 'warn' || r.tone === 'bad' ? partsForTile(t.id, r.value) : [];
+  showModal(h('div', {},
+    h('div', { class: 'row spread' }, h('h3', {}, t.label), r.word ? h('span', { class: `badge ${r.tone || 'plain'}` }, r.word) : null),
+    h('div', { class: `big-value ${r.tone}` }, r.text, r.unit ? h('small', {}, ' ' + r.unit) : ''),
+    h('h4', {}, 'What it is'), h('p', {}, t.info.what),
+    h('h4', {}, 'Normal'), h('p', {}, t.info.normal),
+    h('h4', {}, 'If it\'s off'), h('p', {}, t.info.off),
+    parts.length ? shopParts(parts) : null), [['Close']]);
+}
+
+/** The "Shop parts" block: each likely part with search links at a few stores. */
+function shopParts(parts) {
+  const car = settings.car?.trim();
+  return h('div', { class: 'shop' },
+    h('h4', {}, 'Shop parts'),
+    h('p', { class: 'muted small' }, car
+      ? `Searching for your ${car}. These are the usual suspects, not a diagnosis: check the part fits before you buy.`
+      : 'These are the usual suspects, not a diagnosis. Add your car in Settings so the searches match it.'),
+    parts.map((part) => h('div', { class: 'shop-row' },
+      h('span', { class: 'shop-part' }, part),
+      h('span', { class: 'shop-links' }, STORES.map((s) =>
+        h('a', { class: 'btn small', href: s.url(searchText(part, car)), target: '_blank', rel: 'noopener noreferrer' }, s.name))))));
 }
 
 // ---------- Navigation -----------------------------------------------------
@@ -284,8 +306,8 @@ document.addEventListener('visibilitychange', () => { if (state.connected && doc
 
 // ---------- The live data loop ---------------------------------------------
 
-const FAST = [0x0c, 0x0d, 0x11, 0x04, 0x0b];   // read every time round
-const SLOW = [0x05, 0x0f, 0x2f, 0x5c, 0x10, 0x0e, 0x06, 0x07, 0x46, 0x5e, 0x1f, 0x33, 0x42];
+const FAST = [0x0c, 0x0d, 0x11, 0x04, 0x0b, 0x14];   // read every time round (0x14 = front O2 sensor)
+const SLOW = [0x05, 0x0f, 0x2f, 0x5c, 0x10, 0x0e, 0x06, 0x07, 0x15, 0x3c, 0x46, 0x5e, 0x1f, 0x33, 0x42];
 
 async function pollLoop() {
   let errors = 0;
@@ -302,9 +324,11 @@ async function pollLoop() {
       } else {
         const slow = SLOW.filter((p) => car.supported.has(p));
         const extra = slow.length ? [slow[state.slowPos++ % slow.length], slow[state.slowPos++ % slow.length]] : [];
-        pids = [...new Set([...FAST, ...extra])];
+        pids = [...new Set([...FAST.filter((p) => car.supported.has(p)), ...extra])];
       }
-      Object.assign(state.values, await car.readPids(pids));
+      const got = await car.readPids(pids);
+      Object.assign(state.values, got);
+      for (const [pid, v] of Object.entries(got)) remember(Number(pid), v);
       if (Date.now() - lastVolt > 4000) { state.voltage = await car.readVoltage(); lastVolt = Date.now(); }
       errors = 0;
     } catch (e) {
@@ -434,6 +458,7 @@ function codeDetailContent(code) {
     h('p', {}, sev.advice),
     h('h4', {}, d.known ? 'Common causes' : 'Next step'),
     h('ul', {}, d.causes.map((x) => h('li', {}, x))),
+    partsForCode(code, d.causeKey).length ? shopParts(partsForCode(code, d.causeKey)) : null,
     state.freeze?.dtc === code ? h('p', { class: 'muted' }, 'The freeze frame below shows what the engine was doing when this code was saved.') : null,
     h('p', {}, h('a', { href: `https://www.google.com/search?q=${encodeURIComponent(code + ' code')}`, target: '_blank', rel: 'noopener', style: 'color: var(--blue)' }, `Search ${code} online`)));
 }
@@ -625,6 +650,8 @@ function setupSettings() {
   $('#set-units').value = settings.units;
   $('#set-redline').value = settings.redline;
   $('#set-showall').checked = settings.showAll;
+  $('#set-car').value = settings.car || '';
+  $('#set-car').addEventListener('change', (e) => { settings.car = e.target.value.trim(); saveSettings(); });
   $('#set-units').addEventListener('change', (e) => { settings.units = e.target.value; saveSettings(); reconfigureGauges(); if (state.car) markUnsupportedGauges(); updateGauges(); updateTiles(); renderCodes(); buildLiveTable(); });
   $('#set-redline').addEventListener('change', (e) => { settings.redline = Math.max(3000, Math.min(12000, Number(e.target.value) || 6500)); saveSettings(); reconfigureGauges(); });
   $('#set-showall').addEventListener('change', (e) => { settings.showAll = e.target.checked; saveSettings(); });
